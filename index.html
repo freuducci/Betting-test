@@ -1,1 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BetFlow Sportsbook</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              brand: {
+                500: "#F54A00",
+                600: "#E24706",
+                700: "#C83E05",
+              },
+              slate: {
+                950: "#0B0D12",
+              },
+            },
+            fontFamily: {
+              sans: ["Inter", "system-ui", "sans-serif"],
+            },
+            boxShadow: {
+              soft: "0 12px 30px rgba(0, 0, 0, 0.18)",
+            },
+          },
+        },
+      };
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-feature-settings: "tnum" 1, "lnum" 1;
+      }
+      .glass {
+        background: linear-gradient(135deg, rgba(15, 17, 24, 0.95), rgba(22, 26, 34, 0.85));
+        backdrop-filter: blur(18px);
+      }
+      .scrollbar-none::-webkit-scrollbar {
+        display: none;
+      }
+    </style>
+  </head>
+  <body class="bg-slate-950 text-white">
+    <div id="root"></div>
 
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useState, createContext, useContext } = React;
+
+      const formatCurrency = (value) =>
+        value.toLocaleString("en-US", {
+          style: "currency",
+          currency: "USD",
+          minimumFractionDigits: 2,
+        });
+
+      const formatOdds = (value) => Number(value).toFixed(2);
+
+      const AppContext = createContext(null);
+
+      const createMockMatch = (id, overrides = {}) => ({
+        id,
+        league: "Premier League",
+        country: "England",
+        status: "LIVE",
+        minute: 43,
+        home: "Northbridge FC",
+        away: "Riverside FC",
+        score: "1 - 0",
+        odds: { home: 1.82, draw: 3.4, away: 4.1 },
+        market: "1X2",
+        ...overrides,
+      });
+
+      const mockApi = {
+        liveMatches: () =>
+          Promise.resolve({
+            updatedAt: new Date().toISOString(),
+            matches: [
+              createMockMatch(1),
+              createMockMatch(2, {
+                home: "Valencia Town",
+                away: "Metro United",
+                score: "2 - 2",
+                minute: 77,
+                odds: { home: 2.45, draw: 3.1, away: 2.95 },
+              }),
+              createMockMatch(3, {
+                league: "La Liga",
+                country: "Spain",
+                home: "Madrid East",
+                away: "Costa Verde",
+                minute: 12,
+                score: "0 - 1",
+                odds: { home: 2.1, draw: 3.2, away: 3.6 },
+              }),
+            ],
+          }),
+        upcomingMatches: () =>
+          Promise.resolve({
+            matches: [
+              {
+                id: 12,
+                home: "Lyon City",
+                away: "Bordeaux",
+                kickoff: "Today 20:45",
+                odds: { home: 1.95, draw: 3.55, away: 3.8 },
+              },
+              {
+                id: 13,
+                home: "Interlake",
+                away: "Porto Vale",
+                kickoff: "Tomorrow 18:00",
+                odds: { home: 2.25, draw: 3.2, away: 3.15 },
+              },
+            ],
+          }),
+        leagues: () =>
+          Promise.resolve({
+            leagues: [
+              {
+                id: "eng",
+                country: "England",
+                items: ["Premier League", "Championship", "League One"],
+              },
+              {
+                id: "esp",
+                country: "Spain",
+                items: ["La Liga", "Segunda"],
+              },
+              {
+                id: "usa",
+                country: "USA",
+                items: ["MLS", "USL Championship"],
+              },
+            ],
+          }),
+        markets: () =>
+          Promise.resolve({
+            markets: [
+              {
+                key: "1x2",
+                title: "Match Winner",
+                selections: [
+                  { id: "home", label: "Home", odds: 1.82 },
+                  { id: "draw", label: "Draw", odds: 3.4 },
+                  { id: "away", label: "Away", odds: 4.1 },
+                ],
+              },
+              {
+                key: "goals",
+                title: "Total Goals",
+                selections: [
+                  { id: "over", label: "Over 2.5", odds: 1.9 },
+                  { id: "under", label: "Under 2.5", odds: 1.95 },
+                ],
+              },
+              {
+                key: "btts",
+                title: "Both Teams to Score",
+                selections: [
+                  { id: "yes", label: "Yes", odds: 1.72 },
+                  { id: "no", label: "No", odds: 2.1 },
+                ],
+              },
+            ],
+          }),
+        user: () =>
+          Promise.resolve({
+            name: "Ava",
+            balance: 483.72,
+            loyalty: 280,
+            activeBets: 3,
+          }),
+        bets: () =>
+          Promise.resolve({
+            history: [
+              { id: 1, match: "Northbridge vs Riverside", stake: 25, result: "Win" },
+              { id: 2, match: "Valencia vs Metro", stake: 10, result: "Loss" },
+            ],
+          }),
+      };
+
+      const AppProvider = ({ children }) => {
+        const [activeTab, setActiveTab] = useState("home");
+        const [selectedMatch, setSelectedMatch] = useState(null);
+        const [liveMatches, setLiveMatches] = useState([]);
+        const [upcomingMatches, setUpcomingMatches] = useState([]);
+        const [leagues, setLeagues] = useState([]);
+        const [markets, setMarkets] = useState([]);
+        const [user, setUser] = useState(null);
+        const [betSlip, setBetSlip] = useState([]);
+        const [betType, setBetType] = useState("single");
+        const [stake, setStake] = useState(10);
+        const [showMobileSlip, setShowMobileSlip] = useState(false);
+        const [loading, setLoading] = useState(true);
+
+        useEffect(() => {
+          const fetchData = async () => {
+            setLoading(true);
+            const [live, upcoming, leaguesData, marketsData, userData] = await Promise.all([
+              mockApi.liveMatches(),
+              mockApi.upcomingMatches(),
+              mockApi.leagues(),
+              mockApi.markets(),
+              mockApi.user(),
+            ]);
+            setLiveMatches(live.matches);
+            setUpcomingMatches(upcoming.matches);
+            setLeagues(leaguesData.leagues);
+            setMarkets(marketsData.markets);
+            setUser(userData);
+            setLoading(false);
+          };
+          fetchData();
+        }, []);
+
+        useEffect(() => {
+          const interval = setInterval(() => {
+            setLiveMatches((prev) =>
+              prev.map((match) => {
+                const delta = (Math.random() * 0.2 - 0.1).toFixed(2);
+                return {
+                  ...match,
+                  minute: Math.min(90, match.minute + Math.floor(Math.random() * 2)),
+                  odds: {
+                    home: Math.max(1.2, match.odds.home + Number(delta)),
+                    draw: Math.max(2.2, match.odds.draw - Number(delta)),
+                    away: Math.max(2.4, match.odds.away + Number(delta)),
+                  },
+                };
+              })
+            );
+          }, 5000);
+          return () => clearInterval(interval);
+        }, []);
+
+        const addSelection = (match, selection) => {
+          setBetSlip((prev) => {
+            if (prev.find((item) => item.id === selection.id)) {
+              return prev;
+            }
+            return [...prev, selection];
+          });
+          if (window.innerWidth < 768) {
+            setShowMobileSlip(true);
+          }
+        };
+
+        const removeSelection = (id) => {
+          setBetSlip((prev) => prev.filter((item) => item.id !== id));
+        };
+
+        const clearSlip = () => setBetSlip([]);
+
+        const contextValue = {
+          activeTab,
+          setActiveTab,
+          selectedMatch,
+          setSelectedMatch,
+          liveMatches,
+          upcomingMatches,
+          leagues,
+          markets,
+          user,
+          betSlip,
+          addSelection,
+          removeSelection,
+          clearSlip,
+          betType,
+          setBetType,
+          stake,
+          setStake,
+          showMobileSlip,
+          setShowMobileSlip,
+          loading,
+        };
+
+        return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
+      };
+
+      const useApp = () => useContext(AppContext);
+
+      const PageHeader = () => {
+        const { user } = useApp();
+        return (
+          <header className="flex items-center justify-between px-6 py-5">
+            <div>
+              <p className="text-sm text-white/60">Welcome back</p>
+              <h1 className="text-2xl font-black tracking-tight">BetFlow Sportsbook</h1>
+            </div>
+            <div className="hidden md:flex items-center gap-4">
+              <div className="rounded-2xl bg-white/5 px-4 py-3">
+                <p className="text-xs text-white/60">Balance</p>
+                <p className="text-lg font-bold">{user ? formatCurrency(user.balance) : "--"}</p>
+              </div>
+              <button className="rounded-full bg-brand-500 px-4 py-2 text-sm font-semibold text-white shadow-soft">
+                Deposit
+              </button>
+            </div>
+          </header>
+        );
+      };
+
+      const PrimaryCard = ({ children, className }) => (
+        <div className={`rounded-2xl bg-white/5 p-5 shadow-soft ${className || ""}`}>{children}</div>
+      );
+
+      const OddsButton = ({ label, odds, onClick }) => (
+        <button
+          onClick={onClick}
+          className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold transition hover:border-brand-500/60 hover:bg-brand-500/10"
+        >
+          <span className="text-white/70">{label}</span>
+          <span className="text-base font-bold">{formatOdds(odds)}</span>
+        </button>
+      );
+
+      const LiveCard = ({ match }) => {
+        const { addSelection, setSelectedMatch, setActiveTab } = useApp();
+        return (
+          <PrimaryCard className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs uppercase tracking-widest text-emerald-400">Live {match.minute}'</p>
+                <p className="text-base font-semibold">{match.home} vs {match.away}</p>
+                <p className="text-sm text-white/60">{match.league}</p>
+              </div>
+              <button
+                onClick={() => {
+                  setSelectedMatch(match);
+                  setActiveTab("match");
+                }}
+                className="rounded-full bg-white/10 px-3 py-1 text-sm font-semibold hover:bg-brand-500/30"
+              >
+                {match.score}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <OddsButton
+                label={match.home}
+                odds={match.odds.home}
+                onClick={() =>
+                  addSelection(match, {
+                    id: `${match.id}-home`,
+                    match: `${match.home} vs ${match.away}`,
+                    pick: match.home,
+                    odds: match.odds.home,
+                  })
+                }
+              />
+              <OddsButton
+                label="Draw"
+                odds={match.odds.draw}
+                onClick={() =>
+                  addSelection(match, {
+                    id: `${match.id}-draw`,
+                    match: `${match.home} vs ${match.away}`,
+                    pick: "Draw",
+                    odds: match.odds.draw,
+                  })
+                }
+              />
+              <OddsButton
+                label={match.away}
+                odds={match.odds.away}
+                onClick={() =>
+                  addSelection(match, {
+                    id: `${match.id}-away`,
+                    match: `${match.home} vs ${match.away}`,
+                    pick: match.away,
+                    odds: match.odds.away,
+                  })
+                }
+              />
+            </div>
+          </PrimaryCard>
+        );
+      };
+
+      const HomePage = () => {
+        const { liveMatches, upcomingMatches, user, loading, setActiveTab, addSelection } = useApp();
+        if (loading) {
+          return <div className="px-6 py-12 text-white/70">Loading the markets...</div>;
+        }
+        return (
+          <div className="space-y-8 px-6 pb-28">
+            {/* UX: emphasize live overview + single CTA to reduce cognitive load */} 
+            <PrimaryCard className="glass">
+              <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <p className="text-sm text-white/60">Quick start</p>
+                  <h2 className="text-2xl font-extrabold">{liveMatches.length} live matches in play</h2>
+                  <p className="mt-2 text-sm text-white/70">
+                    You have {user?.activeBets ?? 0} active bets. Tap a price to add it to your slip.
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white/10 px-5 py-4">
+                  <p className="text-xs text-white/60">Balance</p>
+                  <p className="text-xl font-bold">{user ? formatCurrency(user.balance) : "--"}</p>
+                  <p className="text-xs text-white/60">Loyalty points: {user?.loyalty ?? 0}</p>
+                </div>
+              </div>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <button className="rounded-full bg-brand-500 px-5 py-2 text-sm font-semibold shadow-soft">
+                  Start Betting
+                </button>
+                <button
+                  onClick={() => setActiveTab("live")}
+                  className="rounded-full border border-white/20 px-5 py-2 text-sm font-semibold text-white/80"
+                >
+                  Watch Live
+                </button>
+              </div>
+            </PrimaryCard>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold">Live now</h3>
+                <span className="text-xs text-white/50">Updated every 5s</span>
+              </div>
+              <div className="mt-4 flex gap-4 overflow-x-auto pb-2 scrollbar-none">
+                {liveMatches.map((match) => (
+                  <div className="min-w-[280px]" key={match.id}>
+                    <LiveCard match={match} />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <PrimaryCard>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-white/60">Boosted promo</p>
+                  <h3 className="text-lg font-bold">Bet builder: 2 legs + 20% boost</h3>
+                </div>
+                <button className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold">Claim</button>
+              </div>
+            </PrimaryCard>
+
+            <div>
+              <h3 className="text-lg font-bold">Popular tonight</h3>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {upcomingMatches.map((match) => (
+                  <PrimaryCard key={match.id}>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-semibold">{match.home} vs {match.away}</p>
+                        <p className="text-xs text-white/60">{match.kickoff}</p>
+                      </div>
+                      <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/70">Upcoming</span>
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                      <OddsButton
+                        label={match.home}
+                        odds={match.odds.home}
+                        onClick={() =>
+                          addSelection(match, {
+                            id: `${match.id}-home`,
+                            match: `${match.home} vs ${match.away}`,
+                            pick: match.home,
+                            odds: match.odds.home,
+                          })
+                        }
+                      />
+                      <OddsButton
+                        label="Draw"
+                        odds={match.odds.draw}
+                        onClick={() =>
+                          addSelection(match, {
+                            id: `${match.id}-draw`,
+                            match: `${match.home} vs ${match.away}`,
+                            pick: "Draw",
+                            odds: match.odds.draw,
+                          })
+                        }
+                      />
+                      <OddsButton
+                        label={match.away}
+                        odds={match.odds.away}
+                        onClick={() =>
+                          addSelection(match, {
+                            id: `${match.id}-away`,
+                            match: `${match.home} vs ${match.away}`,
+                            pick: match.away,
+                            odds: match.odds.away,
+                          })
+                        }
+                      />
+                    </div>
+                  </PrimaryCard>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      const LivePage = () => {
+        const { liveMatches, loading } = useApp();
+        return (
+          <div className="space-y-5 px-6 pb-28">
+            <div>
+              <h2 className="text-xl font-bold">Live matches</h2>
+              <p className="text-sm text-white/60">Real-time scores with animated odds changes.</p>
+            </div>
+            {loading ? (
+              <div className="rounded-2xl bg-white/5 p-6 text-white/70">Refreshing live feed...</div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {liveMatches.map((match) => (
+                  <LiveCard key={match.id} match={match} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      const MatchDetailPage = () => {
+        const { markets, selectedMatch, liveMatches, setSelectedMatch, addSelection } = useApp();
+        const match = selectedMatch || liveMatches[0];
+        if (!match) {
+          return <div className="px-6 py-12 text-white/70">Pick a live match to see details.</div>;
+        }
+        return (
+          <div className="space-y-6 px-6 pb-28">
+            <PrimaryCard className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs uppercase text-emerald-400">Live {match.minute}'</p>
+                  <h2 className="text-xl font-bold">{match.home} vs {match.away}</h2>
+                  <p className="text-sm text-white/60">{match.league}</p>
+                </div>
+                <span className="rounded-xl bg-white/10 px-4 py-2 text-lg font-bold">{match.score}</span>
+              </div>
+              <div className="flex gap-2">
+                {["Markets", "Stats", "Lineups"].map((tab) => (
+                  <button
+                    key={tab}
+                    className="rounded-full border border-white/10 px-4 py-2 text-sm font-semibold text-white/70 hover:border-brand-500"
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+            </PrimaryCard>
+
+            <div className="grid gap-4">
+              {markets.map((market) => (
+                <PrimaryCard key={market.key}>
+                  <h3 className="text-base font-semibold">{market.title}</h3>
+                  <div className="mt-3 grid gap-2 md:grid-cols-3">
+                    {market.selections.map((selection) => (
+                      <OddsButton
+                        key={selection.id}
+                        label={selection.label}
+                        odds={selection.odds}
+                        onClick={() =>
+                          addSelection(match, {
+                            id: `${match.id}-${market.key}-${selection.id}`,
+                            match: `${match.home} vs ${match.away}`,
+                            pick: `${market.title}: ${selection.label}`,
+                            odds: selection.odds,
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                </PrimaryCard>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      const LeaguesPage = () => {
+        const { leagues } = useApp();
+        const [expanded, setExpanded] = useState({});
+        return (
+          <div className="space-y-4 px-6 pb-28">
+            <h2 className="text-xl font-bold">Leagues</h2>
+            {leagues.map((league) => (
+              <PrimaryCard key={league.id}>
+                <button
+                  onClick={() =>
+                    setExpanded((prev) => ({
+                      ...prev,
+                      [league.id]: !prev[league.id],
+                    }))
+                  }
+                  className="flex w-full items-center justify-between text-left"
+                >
+                  <div>
+                    <p className="text-sm font-semibold">{league.country}</p>
+                    <p className="text-xs text-white/60">{league.items.length} competitions</p>
+                  </div>
+                  <span className="text-white/60">{expanded[league.id] ? "−" : "+"}</span>
+                </button>
+                {expanded[league.id] && (
+                  <ul className="mt-3 space-y-2 text-sm text-white/70">
+                    {league.items.map((item) => (
+                      <li key={item} className="flex items-center justify-between">
+                        {item}
+                        <span className="text-lg">⭐</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </PrimaryCard>
+            ))}
+          </div>
+        );
+      };
+
+      const SportsPage = () => {
+        const sports = [
+          { name: "Football", live: true },
+          { name: "Basketball", live: true },
+          { name: "Tennis", live: false },
+          { name: "Hockey", live: false },
+          { name: "Baseball", live: true },
+          { name: "MMA", live: false },
+        ];
+        return (
+          <div className="space-y-4 px-6 pb-28">
+            <h2 className="text-xl font-bold">Sports</h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {sports.map((sport) => (
+                <PrimaryCard key={sport.name}>
+                  <div className="flex items-center justify-between">
+                    <p className="text-base font-semibold">{sport.name}</p>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                        sport.live ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10 text-white/60"
+                      }`}
+                    >
+                      {sport.live ? "Live" : "Upcoming"}
+                    </span>
+                  </div>
+                  <p className="mt-3 text-sm text-white/60">Top markets and quick picks.</p>
+                </PrimaryCard>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      const AccountPage = () => {
+        const { user } = useApp();
+        const [history, setHistory] = useState([]);
+
+        useEffect(() => {
+          mockApi.bets().then((data) => setHistory(data.history));
+        }, []);
+
+        return (
+          <div className="space-y-5 px-6 pb-28">
+            <PrimaryCard>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-white/60">Hi {user?.name ?? ""}</p>
+                  <h2 className="text-lg font-bold">Account overview</h2>
+                </div>
+                <button className="rounded-full bg-brand-500 px-4 py-2 text-xs font-semibold">Deposit</button>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl bg-white/5 p-3">
+                  <p className="text-xs text-white/60">Balance</p>
+                  <p className="text-lg font-semibold">{user ? formatCurrency(user.balance) : "--"}</p>
+                </div>
+                <div className="rounded-xl bg-white/5 p-3">
+                  <p className="text-xs text-white/60">Loyalty points</p>
+                  <p className="text-lg font-semibold">{user?.loyalty ?? 0}</p>
+                </div>
+              </div>
+            </PrimaryCard>
+
+            <PrimaryCard>
+              <h3 className="text-base font-semibold">Bet history</h3>
+              <ul className="mt-3 space-y-2 text-sm text-white/70">
+                {history.map((bet) => (
+                  <li key={bet.id} className="flex items-center justify-between">
+                    <span>{bet.match}</span>
+                    <span className="font-semibold">{bet.result}</span>
+                  </li>
+                ))}
+              </ul>
+            </PrimaryCard>
+          </div>
+        );
+      };
+
+      const BetSlip = () => {
+        const { betSlip, removeSelection, clearSlip, betType, setBetType, stake, setStake } = useApp();
+        const totalOdds = useMemo(() => {
+          if (!betSlip.length) return 0;
+          if (betType === "single") {
+            return betSlip.reduce((sum, selection) => sum + selection.odds, 0);
+          }
+          return betSlip.reduce((acc, selection) => acc * selection.odds, 1);
+        }, [betSlip, betType]);
+
+        const potentialWin = stake * totalOdds;
+        const minStakeError = stake < 1;
+        const maxOddsError = totalOdds > 100;
+
+        return (
+          <div className="flex h-full flex-col">
+            {/* UX: compact header + simple toggle reduces slip friction on mobile */} 
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div>
+                <h3 className="text-lg font-bold">Bet slip</h3>
+                <p className="text-xs text-white/60">Tap odds to add selections.</p>
+              </div>
+              {betSlip.length > 0 && (
+                <button onClick={clearSlip} className="text-xs text-white/50 hover:text-white">
+                  Clear
+                </button>
+              )}
+            </div>
+            <div className="mt-4 space-y-3 overflow-y-auto pb-4">
+              {betSlip.length === 0 && (
+                <div className="rounded-2xl bg-white/5 p-4 text-center text-sm text-white/60">
+                  Your slip is empty. Choose a market to start.
+                </div>
+              )}
+              {betSlip.map((selection) => (
+                <div key={selection.id} className="rounded-2xl bg-white/5 p-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-sm font-semibold">{selection.match}</p>
+                      <p className="text-xs text-white/60">{selection.pick}</p>
+                    </div>
+                    <button onClick={() => removeSelection(selection.id)} className="text-xs text-white/50">
+                      Remove
+                    </button>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between text-sm">
+                    <span className="text-white/60">Odds</span>
+                    <span className="font-bold">{formatOdds(selection.odds)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-auto space-y-4 border-t border-white/10 pt-4">
+              <div className="flex gap-2 rounded-full bg-white/5 p-1">
+                {["single", "parlay"].map((type) => (
+                  <button
+                    key={type}
+                    onClick={() => setBetType(type)}
+                    className={`flex-1 rounded-full px-3 py-2 text-xs font-semibold uppercase tracking-wide ${
+                      betType === type ? "bg-brand-500 text-white" : "text-white/60"
+                    }`}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+
+              <div className="rounded-2xl bg-white/5 p-4">
+                <label className="text-xs text-white/60">Stake</label>
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    value={stake}
+                    onChange={(event) => setStake(Number(event.target.value))}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm"
+                  />
+                  <span className="rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold">USD</span>
+                </div>
+                {minStakeError && (
+                  <p className="mt-2 text-xs text-rose-400">Minimum stake is $1.00</p>
+                )}
+                {maxOddsError && (
+                  <p className="mt-2 text-xs text-amber-300">Max combined odds exceeded.</p>
+                )}
+              </div>
+
+              <div className="rounded-2xl bg-white/5 p-4">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-white/60">Total odds</span>
+                  <span className="font-bold">{formatOdds(totalOdds || 0)}</span>
+                </div>
+                <div className="mt-2 flex items-center justify-between text-base">
+                  <span className="text-white/60">Potential win</span>
+                  <span className="text-lg font-bold">{formatCurrency(potentialWin || 0)}</span>
+                </div>
+              </div>
+              <button
+                className="w-full rounded-2xl bg-brand-500 py-3 text-sm font-semibold shadow-soft"
+                disabled={betSlip.length === 0 || minStakeError || maxOddsError}
+              >
+                Place bet
+              </button>
+            </div>
+          </div>
+        );
+      };
+
+      const MobileBetSlip = () => {
+        const { showMobileSlip, setShowMobileSlip } = useApp();
+        return (
+          <div
+            className={`fixed inset-x-0 bottom-0 z-40 md:hidden transition-transform duration-300 ${
+              showMobileSlip ? "translate-y-0" : "translate-y-full"
+            }`}
+          >
+            <div className="glass rounded-t-3xl border border-white/10 p-5">
+              <button
+                onClick={() => setShowMobileSlip(false)}
+                className="mx-auto mb-4 h-1 w-12 rounded-full bg-white/30"
+              ></button>
+              <BetSlip />
+            </div>
+          </div>
+        );
+      };
+
+      const BetSlipPage = () => (
+        <div className="px-6 pb-28">
+          {/* UX: dedicated slip page for focus when browsing on mobile */} 
+          <BetSlip />
+        </div>
+      );
+
+      const Navigation = () => {
+        const { activeTab, setActiveTab } = useApp();
+        const tabs = [
+          { id: "home", label: "Home" },
+          { id: "live", label: "Live" },
+          { id: "leagues", label: "Leagues" },
+          { id: "bets", label: "Bets" },
+          { id: "account", label: "Account" },
+        ];
+        return (
+          <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-slate-950/90 p-3 md:hidden">
+            <div className="grid grid-cols-5 gap-2 text-center text-xs">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-xl px-2 py-2 font-semibold ${
+                    activeTab === tab.id ? "bg-brand-500 text-white" : "text-white/60"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+        );
+      };
+
+      const Sidebar = () => {
+        const { activeTab, setActiveTab } = useApp();
+        const links = [
+          { id: "home", label: "Home" },
+          { id: "live", label: "Live" },
+          { id: "leagues", label: "Leagues" },
+          { id: "sports", label: "Sports" },
+          { id: "account", label: "Account" },
+        ];
+        return (
+          <aside className="hidden h-screen w-56 flex-col gap-4 border-r border-white/10 bg-slate-950/80 px-5 py-6 md:flex">
+            <div>
+              <p className="text-xs uppercase tracking-widest text-white/40">Navigation</p>
+              <h2 className="text-lg font-bold">BetFlow</h2>
+            </div>
+            <div className="flex flex-col gap-2">
+              {links.map((link) => (
+                <button
+                  key={link.id}
+                  onClick={() => setActiveTab(link.id)}
+                  className={`rounded-xl px-4 py-3 text-left text-sm font-semibold transition ${
+                    activeTab === link.id ? "bg-brand-500 text-white" : "text-white/60 hover:bg-white/5"
+                  }`}
+                >
+                  {link.label}
+                </button>
+              ))}
+            </div>
+          </aside>
+        );
+      };
+
+      const Layout = () => {
+        const { activeTab } = useApp();
+        const renderPage = () => {
+          switch (activeTab) {
+            case "home":
+              return <HomePage />;
+            case "live":
+              return <LivePage />;
+            case "leagues":
+              return <LeaguesPage />;
+            case "bets":
+              return <BetSlipPage />;
+            case "match":
+              return <MatchDetailPage />;
+            case "sports":
+              return <SportsPage />;
+            case "account":
+              return <AccountPage />;
+            default:
+              return <HomePage />;
+          }
+        };
+
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+            <div className="mx-auto flex w-full max-w-7xl">
+              <Sidebar />
+              <main className="flex-1">
+                <PageHeader />
+                {renderPage()}
+              </main>
+              <aside className="hidden h-screen w-80 border-l border-white/10 bg-slate-950/80 p-6 md:flex">
+                <BetSlip />
+              </aside>
+            </div>
+            <Navigation />
+            <MobileBetSlip />
+          </div>
+        );
+      };
+
+      const App = () => (
+        <AppProvider>
+          <Layout />
+        </AppProvider>
+      );
+
+      ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+    </script>
+  </body>
+</html>
